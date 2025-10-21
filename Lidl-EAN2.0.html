@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Barcode Inventar (Admin)</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons for symbols -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Barcode scanner library -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    
+    <!-- CSV parser library -->
+    <script src="https://unpkg.com/papaparse@5.3.2/papaparse.min.js"></script>
+
+    <style>
+        /* Additional styles for an app-like feel */
+        body { -webkit-tap-highlight-color: transparent; }
+        .app-screen { display: none; }
+        .app-screen.active { display: block; }
+        #reader__scan_region {
+            border-radius: 1rem;
+            border: 4px dashed rgba(255, 255, 255, 0.5) !important;
+        }
+        .toast { transition: opacity 0.5s, transform 0.5s; }
+        .modal-backdrop {
+            transition: opacity 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-200 font-sans antialiased overflow-hidden">
+
+    <div id="app-container" class="max-w-lg mx-auto h-screen flex flex-col shadow-2xl bg-white dark:bg-gray-800">
+        
+        <!-- Header -->
+        <header class="bg-blue-600 text-white p-4 flex items-center justify-between shadow-md">
+            <h1 id="header-title" class="text-xl font-bold">Inventar</h1>
+            <button id="back-to-main" class="hidden">
+                <i data-lucide="arrow-left"></i>
+            </button>
+        </header>
+
+        <!-- Main screen (item list) -->
+        <main id="main-screen" class="app-screen active flex-grow p-4 overflow-y-auto">
+            <div id="product-list" class="space-y-4">
+                <!-- Product cards will be dynamically inserted here -->
+            </div>
+            <div id="empty-state" class="hidden text-center text-gray-500 mt-20">
+                <i data-lucide="package-search" class="mx-auto h-16 w-16 text-gray-400"></i>
+                <h3 class="mt-2 text-sm font-semibold">Keine Artikel gefunden</h3>
+                <p class="mt-1 text-sm">Fügen Sie einen Artikel hinzu oder importieren Sie eine Liste, um zu beginnen.</p>
+            </div>
+        </main>
+
+        <!-- Scanner screen -->
+        <div id="scanner-screen" class="app-screen flex-grow flex flex-col items-center justify-center bg-black p-4">
+            <div id="reader" class="w-full max-w-sm rounded-lg overflow-hidden"></div>
+            <p id="scan-result" class="text-white mt-4 text-center h-6"></p>
+        </div>
+
+        <!-- Form screen (add/edit item) -->
+        <div id="form-screen" class="app-screen flex-grow p-6 overflow-y-auto">
+            <form id="product-form" class="space-y-4">
+                <input type="hidden" id="product-id">
+                <div>
+                    <label for="ian" class="block text-sm font-medium text-gray-700 dark:text-gray-300">IAN</label>
+                    <input type="text" id="ian" name="ian" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                <div>
+                    <label for="artikelbezeichnung" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Artikelbezeichnung</label>
+                    <input type="text" id="artikelbezeichnung" name="artikelbezeichnung" required class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                <div>
+                    <label for="gebinde" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Gebindegröße/-art</label>
+                    <input type="text" id="gebinde" name="gebinde" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                <div>
+                    <label for="ean" class="block text-sm font-medium text-gray-700 dark:text-gray-300">EAN/GTIN</label>
+                    <input type="text" id="ean" name="ean" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                 <div>
+                    <label for="artikelfamilie" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Artikelfamilie</label>
+                    <input type="text" id="artikelfamilie" name="artikelfamilie" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                <div>
+                    <label for="artikelfamilienbezeichnung" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Artikelfamilienbezeichnung</label>
+                    <input type="text" id="artikelfamilienbezeichnung" name="artikelfamilienbezeichnung" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+                <div>
+                    <label for="intrastat" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Intrastat</label>
+                    <input type="text" id="intrastat" name="intrastat" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                </div>
+
+                <div class="flex justify-end space-x-3 pt-4">
+                    <button type="button" id="cancel-form-btn" class="px-4 py-2 bg-gray-200 dark:bg-gray-600 rounded-md text-sm font-medium hover:bg-gray-300 dark:hover:bg-gray-500">Abbrechen</button>
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700">Speichern</button>
+                </div>
+            </form>
+        </div>
+        
+        <!-- Import screen -->
+        <div id="import-screen" class="app-screen flex-grow p-6 text-center">
+            <h2 class="text-lg font-semibold mb-4">Artikel importieren</h2>
+            <div class="text-sm text-gray-600 dark:text-gray-400 mb-4 bg-yellow-100 dark:bg-yellow-900 border-l-4 border-yellow-500 p-4 rounded-md">
+                <p class="font-bold">Wichtiger Hinweis zur Spaltenreihenfolge:</p>
+                <p>Ihre CSV-Datei muss exakt diese 7 Spalten in der angegebenen Reihenfolge enthalten:</p>
+                <code class="block bg-gray-200 dark:bg-gray-700 p-2 mt-2 rounded-md text-xs text-left">ian, artikelbezeichnung, gebindegroesse, ean, artikelfamilie, artikelfamilienbezeichnung, intrastat</code>
+            </div>
+            <input type="file" id="csv-file-input" accept=".csv" class="mt-4 block w-full text-sm text-gray-500
+              file:mr-4 file:py-2 file:px-4
+              file:rounded-full file:border-0
+              file:text-sm file:font-semibold
+              file:bg-blue-50 file:text-blue-700
+              hover:file:bg-blue-100
+            "/>
+            <div class="mt-6 flex justify-center space-x-3">
+                 <button type="button" id="cancel-import-btn" class="px-4 py-2 bg-gray-200 dark:bg-gray-600 rounded-md text-sm font-medium hover:bg-gray-300 dark:hover:bg-gray-500">Abbrechen</button>
+                <button id="import-csv-btn" class="px-4 py-2 bg-green-600 text-white rounded-md text-sm font-medium hover:bg-green-700 flex items-center gap-2">
+                    <i data-lucide="upload" class="h-4 w-4"></i> Importieren
+                </button>
+            </div>
+        </div>
+
+        <!-- NEU: Item Detail Screen -->
+        <div id="detail-screen" class="app-screen flex-grow p-6 overflow-y-auto">
+            <div id="detail-content" class="space-y-3">
+                <!-- Details will be populated here -->
+            </div>
+            <div class="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700 flex justify-end">
+                <button id="edit-from-detail-btn" class="px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 flex items-center gap-2">
+                    <i data-lucide="pencil" class="h-4 w-4"></i> Bearbeiten
+                </button>
+            </div>
+        </div>
+
+        <!-- Floating Action Buttons (bottom right) -->
+        <div id="fab-container" class="absolute bottom-6 right-6 space-y-3">
+             <button id="import-btn" class="bg-green-500 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center hover:bg-green-600 transition-transform transform hover:scale-110">
+                <i data-lucide="file-up"></i>
+            </button>
+             <button id="manual-search-btn" class="bg-purple-500 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center hover:bg-purple-600 transition-transform transform hover:scale-110">
+                <i data-lucide="search"></i>
+            </button>
+            <button id="add-btn" class="bg-yellow-500 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center hover:bg-yellow-600 transition-transform transform hover:scale-110">
+                <i data-lucide="plus"></i>
+            </button>
+            <button id="scan-btn" class="bg-blue-600 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center hover:bg-blue-700 transition-transform transform hover:scale-110">
+                <i data-lucide="scan-line"></i>
+            </button>
+        </div>
+        
+        <!-- Toast notification -->
+        <div id="toast" class="absolute bottom-20 left-1/2 -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-md shadow-lg opacity-0 transform translate-y-4 pointer-events-none">
+            <p id="toast-message"></p>
+        </div>
+
+        <!-- Password Modal -->
+        <div id="password-modal" class="modal-backdrop fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 opacity-0 pointer-events-none">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-sm">
+                <h3 class="text-lg font-bold mb-4">Administrator-Passwort</h3>
+                <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">Diese Aktion erfordert Administratorrechte.</p>
+                <form id="password-form">
+                    <input type="password" id="password-input" placeholder="Passwort eingeben" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                    <p id="password-error" class="text-red-500 text-xs mt-1 h-4"></p>
+                    <div class="flex justify-end space-x-3 mt-4">
+                        <button type="button" id="cancel-password-btn" class="px-4 py-2 bg-gray-200 dark:bg-gray-600 rounded-md text-sm font-medium hover:bg-gray-300 dark:hover:bg-gray-500">Abbrechen</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700">Bestätigen</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Manual Search Modal -->
+        <div id="manual-search-modal" class="modal-backdrop fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 opacity-0 pointer-events-none">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-sm">
+                <h3 class="text-lg font-bold mb-4">Manuelle Suche</h3>
+                <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">Geben Sie die IAN oder EAN/GTIN ein, um nach einem Artikel zu suchen.</p>
+                <form id="manual-search-form">
+                    <input type="text" id="manual-search-input" placeholder="Barcode-Nummer eingeben" class="mt-1 block w-full bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm p-2">
+                    <div class="flex justify-end space-x-3 mt-4">
+                        <button type="button" id="cancel-search-btn" class="px-4 py-2 bg-gray-200 dark:bg-gray-600 rounded-md text-sm font-medium hover:bg-gray-300 dark:hover:bg-gray-500">Abbrechen</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700">Suchen</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+
+            // --- CONFIGURATION & STATE ---
+            const ADMIN_PASSWORD = 'Admin123';
+            let products = [];
+            let html5QrCode;
+            let onPasswordSuccess = null;
+            let currentDetailProductId = null;
+
+            // --- DOM ELEMENTS ---
+            const screens = {
+                main: document.getElementById('main-screen'),
+                scanner: document.getElementById('scanner-screen'),
+                form: document.getElementById('form-screen'),
+                import: document.getElementById('import-screen'),
+                detail: document.getElementById('detail-screen'),
+            };
+            const headerTitle = document.getElementById('header-title');
+            const backButton = document.getElementById('back-to-main');
+            const productList = document.getElementById('product-list');
+            const emptyState = document.getElementById('empty-state');
+            const productForm = document.getElementById('product-form');
+            const fabContainer = document.getElementById('fab-container');
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toast-message');
+            const passwordModal = document.getElementById('password-modal');
+            const passwordForm = document.getElementById('password-form');
+            const passwordInput = document.getElementById('password-input');
+            const passwordError = document.getElementById('password-error');
+            const scanResult = document.getElementById('scan-result');
+            const manualSearchModal = document.getElementById('manual-search-modal');
+            const manualSearchForm = document.getElementById('manual-search-form');
+            const manualSearchInput = document.getElementById('manual-search-input');
+            const detailContent = document.getElementById('detail-content');
+
+            // --- PASSWORD MODAL LOGIC ---
+            const showPasswordModal = (onSuccess) => {
+                onPasswordSuccess = onSuccess;
+                passwordError.textContent = '';
+                passwordInput.value = '';
+                passwordModal.classList.remove('opacity-0', 'pointer-events-none');
+                passwordInput.focus();
+            };
+            const hidePasswordModal = () => {
+                passwordModal.classList.add('opacity-0', 'pointer-events-none');
+                onPasswordSuccess = null;
+            };
+            passwordForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                passwordError.textContent = '';
+                if (passwordInput.value === ADMIN_PASSWORD) {
+                    if (typeof onPasswordSuccess === 'function') onPasswordSuccess();
+                    hidePasswordModal();
+                } else {
+                    passwordError.textContent = 'Falsches Passwort. Bitte erneut versuchen.';
+                }
+            });
+            document.getElementById('cancel-password-btn').addEventListener('click', hidePasswordModal);
+            
+            // --- MANUAL SEARCH MODAL LOGIC ---
+            const showManualSearchModal = () => {
+                manualSearchInput.value = '';
+                manualSearchModal.classList.remove('opacity-0', 'pointer-events-none');
+                manualSearchInput.focus();
+            };
+            const hideManualSearchModal = () => manualSearchModal.classList.add('opacity-0', 'pointer-events-none');
+            document.getElementById('manual-search-btn').addEventListener('click', showManualSearchModal);
+            document.getElementById('cancel-search-btn').addEventListener('click', hideManualSearchModal);
+            manualSearchForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const searchTerm = manualSearchInput.value.trim();
+                if (!searchTerm) return;
+                hideManualSearchModal();
+                handleSearch(searchTerm);
+            });
+
+            // --- NAVIGATION ---
+            const showScreen = (screenName, title) => {
+                Object.values(screens).forEach(s => s.classList.remove('active'));
+                screens[screenName].classList.add('active');
+                headerTitle.textContent = title;
+                fabContainer.classList.toggle('hidden', screenName !== 'main');
+                backButton.classList.toggle('hidden', screenName === 'main');
+                if (screenName === 'scanner') startScanner();
+                else if (html5QrCode && html5QrCode.isScanning) stopScanner();
+            };
+            
+            backButton.addEventListener('click', () => showScreen('main', 'Inventar'));
+            document.getElementById('scan-btn').addEventListener('click', () => showScreen('scanner', 'Scanner'));
+            document.getElementById('add-btn').addEventListener('click', () => {
+                showPasswordModal(() => {
+                    productForm.reset();
+                    document.getElementById('product-id').value = '';
+                    showScreen('form', 'Artikel hinzufügen');
+                });
+            });
+            document.getElementById('import-btn').addEventListener('click', () => {
+                showPasswordModal(() => showScreen('import', 'Importieren'));
+            });
+            document.getElementById('cancel-form-btn').addEventListener('click', () => showScreen('main', 'Inventar'));
+            document.getElementById('cancel-import-btn').addEventListener('click', () => showScreen('main', 'Inventar'));
+
+            // --- DATA PERSISTENCE ---
+            const saveProducts = () => localStorage.setItem('inventoryProductsAdmin', JSON.stringify(products));
+            const loadProducts = () => {
+                const storedProducts = localStorage.getItem('inventoryProductsAdmin');
+                products = storedProducts ? JSON.parse(storedProducts) : [];
+                renderProducts();
+            };
+
+            // --- RENDERING LOGIC ---
+            const renderProducts = () => {
+                productList.innerHTML = '';
+                emptyState.classList.toggle('hidden', products.length > 0);
+                products.forEach(product => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-white dark:bg-gray-700 p-4 rounded-lg shadow-md';
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between">
+                            <h3 class="text-lg font-bold text-blue-600 dark:text-blue-400 mb-2">${product.artikelbezeichnung || 'Unbenannter Artikel'}</h3>
+                            <div class="flex space-x-1">
+                                <button data-id="${product.id}" class="edit-btn p-2 text-blue-500 hover:text-blue-700"><i data-lucide="pencil" class="h-5 w-5"></i></button>
+                                <button data-id="${product.id}" class="delete-btn p-2 text-red-500 hover:text-red-700"><i data-lucide="trash-2" class="h-5 w-5"></i></button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+                            ${renderField('IAN', product.ian)}
+                            ${renderField('EAN/GTIN', product.ean)}
+                        </div>`;
+                    productList.appendChild(card);
+                });
+                lucide.createIcons();
+            };
+            const renderField = (label, value) => {
+                if (!value) return '';
+                return `<div class="flex"><span class="font-semibold w-24 flex-shrink-0">${label}:</span><span class="truncate">${value}</span></div>`;
+            };
+
+            const renderProductDetails = (product) => {
+                currentDetailProductId = product.id;
+                detailContent.innerHTML = `
+                    <h2 class="text-2xl font-bold text-blue-600 dark:text-blue-400 mb-4">${product.artikelbezeichnung || 'Unbenannter Artikel'}</h2>
+                    ${renderDetailField('IAN', product.ian)}
+                    ${renderDetailField('EAN/GTIN', product.ean)}
+                    ${renderDetailField('Gebindegröße/-art', product.gebinde)}
+                    ${renderDetailField('Artikelfamilie', product.artikelfamilie)}
+                    ${renderDetailField('Artikelfamilienbezeichnung', product.artikelfamilienbezeichnung)}
+                    ${renderDetailField('Intrastat', product.intrastat)}
+                `;
+                lucide.createIcons();
+            };
+            const renderDetailField = (label, value) => {
+                if (!value) return '';
+                return `
+                    <div class="py-2 border-b border-gray-200 dark:border-gray-700">
+                        <p class="text-sm font-medium text-gray-500 dark:text-gray-400">${label}</p>
+                        <p class="text-lg text-gray-800 dark:text-gray-200">${value}</p>
+                    </div>`;
+            };
+            
+            // --- EDIT & DELETE LOGIC ---
+            const startEditFlow = (productId) => {
+                const product = products.find(p => p.id == productId);
+                if (product) {
+                    for (const key in product) {
+                        const input = document.getElementById(key);
+                        if (input) input.value = product[key];
+                    }
+                    showScreen('form', 'Artikel bearbeiten');
+                }
+            };
+            
+            productList.addEventListener('click', (e) => {
+                const editBtn = e.target.closest('.edit-btn');
+                const deleteBtn = e.target.closest('.delete-btn');
+                if (editBtn) {
+                    showPasswordModal(() => startEditFlow(editBtn.dataset.id));
+                }
+                if (deleteBtn) {
+                    showPasswordModal(() => {
+                        products = products.filter(p => p.id != deleteBtn.dataset.id);
+                        saveProducts();
+                        renderProducts();
+                        showToast('Artikel gelöscht.');
+                    });
+                }
+            });
+
+            document.getElementById('edit-from-detail-btn').addEventListener('click', () => {
+                if(currentDetailProductId) showPasswordModal(() => startEditFlow(currentDetailProductId));
+            });
+
+            // --- FORM SUBMIT LOGIC ---
+            productForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const id = document.getElementById('product-id').value;
+                const newProductData = {
+                    id: id ? parseInt(id) : Date.now(),
+                    ian: document.getElementById('ian').value,
+                    artikelbezeichnung: document.getElementById('artikelbezeichnung').value,
+                    gebinde: document.getElementById('gebinde').value,
+                    ean: document.getElementById('ean').value,
+                    artikelfamilie: document.getElementById('artikelfamilie').value,
+                    artikelfamilienbezeichnung: document.getElementById('artikelfamilienbezeichnung').value,
+                    intrastat: document.getElementById('intrastat').value,
+                };
+                if (id) {
+                    const index = products.findIndex(p => p.id == id);
+                    if (index > -1) products[index] = newProductData;
+                } else {
+                    products.push(newProductData);
+                }
+                saveProducts();
+                renderProducts();
+                showScreen('main', 'Inventar');
+                showToast('Artikel gespeichert!');
+            });
+
+            // --- SCANNER & SEARCH LOGIC ---
+            const startScanner = () => {
+                scanResult.textContent = 'Kamera wird gestartet...';
+                if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+                const config = { fps: 10, qrbox: { width: 250, height: 150 } };
+                html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, ()=>{})
+                    .catch(err => {
+                        scanResult.textContent = location.protocol !== 'https:' ? 'Kamera geht nur auf https:// Seiten.' : 'Kamera-Fehler.';
+                    });
+            };
+            const stopScanner = () => html5QrCode.stop().catch(err => console.error("Scanner stop failed", err));
+
+            const onScanSuccess = (decodedText) => {
+                scanResult.textContent = `Code: ${decodedText}`;
+                navigator.vibrate(200);
+                handleSearch(decodedText);
+            };
+            
+            const handleSearch = (searchTerm) => {
+                const foundProduct = products.find(p => p.ean === searchTerm || p.ian === searchTerm);
+                if (foundProduct) {
+                    renderProductDetails(foundProduct);
+                    showScreen('detail', 'Artikeldetails');
+                } else {
+                    showPasswordModal(() => {
+                        productForm.reset();
+                        document.getElementById('product-id').value = '';
+                        document.getElementById('ean').value = searchTerm;
+                        showScreen('form', 'Neuen Artikel anlegen');
+                        showToast('Unbekannter Code. Bitte Daten eintragen.');
+                    });
+                }
+            };
+            
+            // --- CSV IMPORT LOGIC ---
+            document.getElementById('import-csv-btn').addEventListener('click', () => {
+                const fileInput = document.getElementById('csv-file-input');
+                if (fileInput.files.length === 0) return showToast('Bitte eine Datei auswählen.', true);
+                Papa.parse(fileInput.files[0], {
+                    header: false,
+                    skipEmptyLines: true,
+                    complete: (results) => {
+                        let importedCount = 0;
+                        results.data.forEach((row, i) => {
+                            if (row.length === 7) {
+                                const [ian, bezeichnung, gebinde, ean, familie, familienbez, intrastat] = row.map(c => c.trim());
+                                const barcode = ean || ian;
+                                if (barcode && !products.find(p => p.ean === barcode || p.ian === barcode)) {
+                                    products.push({ id: Date.now() + i, ian, artikelbezeichnung: bezeichnung, gebinde, ean, artikelfamilie: familie, artikelfamilienbezeichnung: familienbez, intrastat });
+                                    importedCount++;
+                                }
+                            }
+                        });
+                        saveProducts();
+                        renderProducts();
+                        showToast(`${importedCount} neue Artikel importiert.`);
+                        showScreen('main', 'Inventar');
+                    },
+                    error: (err) => showToast(`Fehler beim Parsen: ${err.message}`, true)
+                });
+            });
+
+            // --- TOAST FUNCTION ---
+            const showToast = (message, isError = false) => {
+                toastMessage.textContent = message;
+                toast.className = `absolute bottom-20 left-1/2 -translate-x-1/2 px-4 py-2 rounded-md shadow-lg opacity-0 transform translate-y-4 pointer-events-none ${isError ? 'bg-red-600' : 'bg-gray-800'} text-white`;
+                toast.classList.remove('opacity-0', 'translate-y-4');
+                setTimeout(() => toast.classList.add('opacity-0', 'translate-y-4'), 3000);
+            };
+
+            // --- Start the app ---
+            loadProducts();
+            showScreen('main', 'Inventar');
+        });
+    </script>
+</body>
+</html>
+
+
